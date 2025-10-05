@@ -1,0 +1,132 @@
+@page "/fetchproducts"
+@using Shared.Models
+@using Client.Services
+@inject IProductService ProductService
+@inject ILogger<FetchProducts> Logger
+
+<PageTitle>Products</PageTitle>
+
+<h3>Product List</h3>
+
+@if (isLoading)
+{
+    <div class="d-flex justify-content-center">
+        <div class="spinner-border" role="status">
+            <span class="visually-hidden">Loading...</span>
+        </div>
+        <span class="ms-2">Loading products...</span>
+    </div>
+}
+else if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert alert-danger" role="alert">
+        <strong>Error:</strong> @errorMessage
+        <br />
+        <button class="btn btn-outline-danger btn-sm mt-2" @onclick="() => LoadProducts(true)">
+            <i class="bi bi-arrow-clockwise"></i> Retry
+        </button>
+    </div>
+}
+else if (products != null && products.Any())
+{
+    <div class="row">
+        <div class="col-12">
+            <div class="btn-group mb-3" role="group">
+                <button class="btn btn-outline-primary" @onclick="() => LoadProducts(false)">
+                    <i class="bi bi-arrow-clockwise"></i> Refresh (Cached)
+                </button>
+                <button class="btn btn-primary" @onclick="() => LoadProducts(true)">
+                    <i class="bi bi-cloud-download"></i> Force Refresh
+                </button>
+                <button class="btn btn-outline-secondary" @onclick="ClearCacheAndReload">
+                    <i class="bi bi-trash"></i> Clear Cache
+                </button>
+            </div>
+        </div>
+    </div>
+    
+    <div class="row">
+        @foreach (var product in products)
+        {
+            <div class="col-md-4 mb-3">
+                <div class="card">
+                    <div class="card-body">
+                        <h5 class="card-title">@product.Name</h5>
+                        <p class="card-text">
+                            <strong>Price:</strong> $@product.Price.ToString("F2")<br />
+                            <strong>Stock:</strong> @product.Stock units
+                        </p>
+                        <span class="badge @(product.Stock > 0 ? "bg-success" : "bg-danger")">
+                            @(product.Stock > 0 ? "In Stock" : "Out of Stock")
+                        </span>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
+else
+{
+    <div class="alert alert-info" role="alert">
+        <strong>No products found.</strong>
+        <br />
+        <button class="btn btn-outline-info btn-sm mt-2" @onclick="() => LoadProducts(true)">
+            <i class="bi bi-arrow-clockwise"></i> Load Products
+        </button>
+    </div>
+}
+
+@code {
+    private Product[]? products;
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadProducts();
+    }
+
+    private async Task LoadProducts(bool forceRefresh = false)
+    {
+        isLoading = true;
+        errorMessage = null;
+        StateHasChanged();
+
+        try
+        {
+            Logger.LogInformation("Loading products (forceRefresh: {ForceRefresh})", forceRefresh);
+            
+            // Use optimized service with caching - single API call
+            products = await ProductService.GetProductsAsync(forceRefresh);
+            
+            if (products != null && products.Length > 0)
+            {
+                Logger.LogInformation("Successfully loaded {ProductCount} products", products.Length);
+                errorMessage = null;
+            }
+            else
+            {
+                errorMessage = "No products available";
+                Logger.LogWarning("No products returned from service");
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error loading products: {ex.Message}";
+            Logger.LogError(ex, "Error occurred while loading products");
+            products = null;
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task ClearCacheAndReload()
+    {
+        Logger.LogInformation("Clearing cache and reloading products");
+        ProductService.ClearCache();
+        await LoadProducts(true);
+    }
+}
